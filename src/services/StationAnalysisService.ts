@@ -1,10 +1,10 @@
-import { Repository } from 'typeorm';
-import { AppDataSource } from '../data-source';
-import { Station } from '../entities/Station';
-import { RouteStation } from '../entities/RouteStation';
-import { StudentSource } from '../entities/StudentSource';
-import { Village } from '../entities/Village';
-import { Trip } from '../entities/Trip';
+import { Repository, In } from "typeorm";
+import { AppDataSource } from "../data-source";
+import { Station } from "../entities/Station";
+import { RouteStation } from "../entities/RouteStation";
+import { StudentSource } from "../entities/StudentSource";
+import { Village } from "../entities/Village";
+import { Trip } from "../entities/Trip";
 
 export interface StationAnalysisResult {
   stationId: number;
@@ -15,7 +15,7 @@ export interface StationAnalysisResult {
   currentStudents: number;
   previousYearStudents: number;
   changeRate: number;
-  trend: 'increasing' | 'decreasing' | 'stable';
+  trend: "increasing" | "decreasing" | "stable";
   totalCapacity: number;
   currentPassengerCount: number;
   overloadRate: number;
@@ -37,67 +37,88 @@ export class StationAnalysisService {
     this.tripRepo = AppDataSource.getRepository(Trip);
   }
 
-  async analyzeStation(stationId: number, year: number): Promise<StationAnalysisResult> {
+  async analyzeStation(
+    stationId: number,
+    year: number,
+  ): Promise<StationAnalysisResult> {
     const station = await this.stationRepo.findOne({
       where: { id: stationId },
-      relations: ['village']
+      relations: ["village"],
     });
 
-    if (!station) throw new Error('站点不存在');
+    if (!station) throw new Error("站点不存在");
 
     const villageId = station.villageId;
 
     const currentSources = await this.studentSourceRepo.find({
-      where: { villageId, year }
+      where: { villageId, year },
     });
-    const currentStudents = currentSources.reduce((sum, s) => sum + s.studentCount, 0);
+    const currentStudents = currentSources.reduce(
+      (sum, s) => sum + (Number(s.studentCount) - Number(s.boardingCount || 0)),
+      0,
+    );
 
     const prevSources = await this.studentSourceRepo.find({
-      where: { villageId, year: year - 1 }
+      where: { villageId, year: year - 1 },
     });
-    const previousYearStudents = prevSources.reduce((sum, s) => sum + s.studentCount, 0);
+    const previousYearStudents = prevSources.reduce(
+      (sum, s) => sum + (Number(s.studentCount) - Number(s.boardingCount || 0)),
+      0,
+    );
 
-    const changeRate = previousYearStudents > 0
-      ? ((currentStudents - previousYearStudents) / previousYearStudents) * 100
-      : 0;
+    const changeRate =
+      previousYearStudents > 0
+        ? ((currentStudents - previousYearStudents) / previousYearStudents) *
+          100
+        : 0;
 
-    let trend: 'increasing' | 'decreasing' | 'stable' = 'stable';
-    if (changeRate > 5) trend = 'increasing';
-    else if (changeRate < -5) trend = 'decreasing';
+    let trend: "increasing" | "decreasing" | "stable" = "stable";
+    if (changeRate > 5) trend = "increasing";
+    else if (changeRate < -5) trend = "decreasing";
 
     const routeStations = await this.routeStationRepo.find({
       where: { stationId, isActive: true },
-      relations: ['route']
+      relations: ["route"],
     });
 
-    const routeIds = routeStations.map(rs => rs.routeId);
-    const trips = await this.tripRepo.find({
-      where: { routeId: routeIds as any, isActive: true }
-    });
-    const totalCapacity = trips.reduce((sum, t) => sum + t.capacity, 0);
+    const routeIds = routeStations.map((rs) => rs.routeId);
+    let goTrips: Trip[] = [];
+    if (routeIds.length > 0) {
+      goTrips = await this.tripRepo.find({
+        where: { routeId: In(routeIds), isActive: true, direction: "go" },
+      });
+    }
+    const routeCapacity = goTrips.reduce((sum, t) => sum + Number(t.capacity || 0), 0);
+    const stationCapacity = Number(station.capacity || 0);
+    const totalCapacity =
+      stationCapacity > 0 && routeCapacity > 0
+        ? Math.min(stationCapacity, routeCapacity)
+        : Math.max(stationCapacity, routeCapacity);
 
-    const currentPassengerCount = station.currentPassengerCount || currentStudents;
-    const overloadRate = totalCapacity > 0
-      ? ((currentPassengerCount - totalCapacity) / totalCapacity) * 100
-      : 0;
+    const currentPassengerCount =
+      station.currentPassengerCount != null ? Number(station.currentPassengerCount) : currentStudents;
+    const overloadRate =
+      totalCapacity > 0
+        ? ((currentPassengerCount - totalCapacity) / totalCapacity) * 100
+        : 0;
     const isOverloaded = overloadRate > 0;
 
-    let suggestion = '';
-    if (trend === 'decreasing' && currentStudents < 3) {
-      suggestion = '建议考虑撤站，学生人数过少';
+    let suggestion = "";
+    if (trend === "decreasing" && currentStudents < 3) {
+      suggestion = "建议考虑撤站，学生人数过少";
     } else if (isOverloaded) {
-      suggestion = '建议增加班次或调整车型，当前运力不足';
-    } else if (trend === 'increasing') {
-      suggestion = '生源增长中，建议关注运力变化';
+      suggestion = "建议增加班次或调整车型，当前运力不足";
+    } else if (trend === "increasing") {
+      suggestion = "生源增长中，建议关注运力变化";
     } else {
-      suggestion = '运营正常';
+      suggestion = "运营正常";
     }
 
     return {
       stationId: station.id,
       stationName: station.name,
       villageId: station.villageId,
-      villageName: station.village.name,
+      villageName: station.village?.name || "",
       currentYear: year,
       currentStudents,
       previousYearStudents,
@@ -107,16 +128,23 @@ export class StationAnalysisService {
       currentPassengerCount,
       overloadRate,
       isOverloaded,
-      routes: routeStations.map(rs => ({ id: rs.routeId, name: rs.route.name })),
-      suggestion
+      routes: routeStations.map((rs) => ({
+        id: rs.routeId,
+        name: rs.route?.name || "",
+      })),
+      suggestion,
     };
   }
 
-  async analyzeAllStations(townId: number, year: number): Promise<StationAnalysisResult[]> {
-    const stations = await this.stationRepo.createQueryBuilder('s')
-      .leftJoinAndSelect('s.village', 'v')
-      .where('v.townId = :townId', { townId })
-      .andWhere('s.isActive = true')
+  async analyzeAllStations(
+    townId: number,
+    year: number,
+  ): Promise<StationAnalysisResult[]> {
+    const stations = await this.stationRepo
+      .createQueryBuilder("s")
+      .leftJoinAndSelect("s.village", "v")
+      .where("v.townId = :townId", { townId })
+      .andWhere("s.isActive = true")
       .getMany();
 
     const results: StationAnalysisResult[] = [];
@@ -126,35 +154,42 @@ export class StationAnalysisService {
     return results;
   }
 
-  async getDecliningStations(townId: number, year: number, threshold: number = -10) {
+  async getDecliningStations(
+    townId: number,
+    year: number,
+    threshold: number = -10,
+  ) {
     const results = await this.analyzeAllStations(townId, year);
-    return results.filter(r => r.changeRate < threshold);
+    return results.filter((r) => r.changeRate < threshold);
   }
 
   async getOverloadedStations(townId: number, year: number) {
     const results = await this.analyzeAllStations(townId, year);
-    return results.filter(r => r.isOverloaded);
+    return results.filter((r) => r.isOverloaded);
   }
 
   async getStationPassengerForecast(stationId: number, years: number = 3) {
     const station = await this.stationRepo.findOne({
       where: { id: stationId },
-      relations: ['village']
+      relations: ["village"],
     });
 
-    if (!station) throw new Error('站点不存在');
+    if (!station) throw new Error("站点不存在");
 
     const sources = await this.studentSourceRepo.find({
       where: { villageId: station.villageId },
-      order: { year: 'DESC' },
-      take: years + 1
+      order: { year: "DESC" },
+      take: years + 1,
     });
 
-    const yearlyData = sources.reduce((acc, s) => {
-      if (!acc[s.year]) acc[s.year] = 0;
-      acc[s.year] += s.studentCount;
-      return acc;
-    }, {} as Record<number, number>);
+    const yearlyData = sources.reduce(
+      (acc, s) => {
+        if (!acc[s.year]) acc[s.year] = 0;
+        acc[s.year] += (Number(s.studentCount) - Number(s.boardingCount || 0));
+        return acc;
+      },
+      {} as Record<number, number>,
+    );
 
     return Object.entries(yearlyData)
       .sort(([a], [b]) => Number(a) - Number(b))
@@ -164,29 +199,40 @@ export class StationAnalysisService {
   async calculateStationStudents(stationId: number, year: number) {
     const station = await this.stationRepo.findOne({
       where: { id: stationId },
-      relations: ['village']
+      relations: ["village"],
     });
 
-    if (!station) throw new Error('站点不存在');
+    if (!station) throw new Error("站点不存在");
 
     const sources = await this.studentSourceRepo.find({
       where: { villageId: station.villageId, year },
-      relations: ['schoolStage']
+      relations: ["schoolStage"],
     });
 
     return {
       stationId,
       stationName: station.name,
       villageId: station.villageId,
-      villageName: station.village.name,
+      villageName: station.village?.name || "",
       year,
-      total: sources.reduce((sum, s) => sum + s.studentCount, 0),
-      byStage: sources.map(s => ({
+      total: sources.reduce((sum, s) => sum + (Number(s.studentCount) - Number(s.boardingCount || 0)), 0),
+      totalStudentCount: sources.reduce((sum, s) => sum + Number(s.studentCount), 0),
+      totalBoardingCount: sources.reduce((sum, s) => sum + Number(s.boardingCount || 0), 0),
+      byStage: sources.map((s) => ({
         stageId: s.schoolStageId,
-        stageName: s.schoolStage.name,
-        studentCount: s.studentCount,
-        boardingCount: s.boardingCount || 0
-      }))
+        stageName: s.schoolStage?.name || "",
+        studentCount: Number(s.studentCount),
+        boardingCount: Number(s.boardingCount || 0),
+        ridingCount: Number(s.studentCount) - Number(s.boardingCount || 0),
+      })),
+    };
+  }
+}
+        stageName: s.schoolStage?.name || "",
+        studentCount: Number(s.studentCount),
+        boardingCount: Number(s.boardingCount || 0),
+        ridingCount: Number(s.studentCount) - Number(s.boardingCount || 0),
+      })),
     };
   }
 }

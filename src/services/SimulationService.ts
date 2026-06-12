@@ -1,4 +1,4 @@
-import { Repository } from "typeorm";
+import { Repository, In } from "typeorm";
 import { AppDataSource } from "../data-source";
 import {
   SimulationPlan,
@@ -614,18 +614,28 @@ export class SimulationService {
   }
 
   private async getStationCapacity(stationId: number): Promise<number> {
+    const station = await this.stationRepo.findOneBy({ id: stationId });
+    const stationCapacity = station?.capacity || 0;
+
     const routeStations = await this.routeStationRepo.find({
       where: { stationId, isActive: true },
     });
     const routeIds = routeStations.map((rs) => rs.routeId);
 
-    if (routeIds.length === 0) return 0;
+    let routeCapacity = 0;
+    if (routeIds.length > 0) {
+      const trips = await this.tripRepo.find({
+        where: { routeId: In(routeIds), isActive: true, direction: "go" },
+      });
+      routeCapacity = trips.reduce((sum, t) => sum + (t.capacity || 0), 0);
+    }
 
-    const trips = await this.tripRepo.find({
-      where: { routeId: routeIds as any, isActive: true },
-    });
+    const totalCapacity =
+      stationCapacity > 0 && routeCapacity > 0
+        ? Math.min(stationCapacity, routeCapacity)
+        : Math.max(stationCapacity, routeCapacity);
 
-    return trips.reduce((sum, t) => sum + (t.capacity || 0), 0);
+    return totalCapacity;
   }
 
   private async getStationRouteIds(stationId: number): Promise<number[]> {
