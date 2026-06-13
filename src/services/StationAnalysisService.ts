@@ -228,11 +228,3 @@ export class StationAnalysisService {
     };
   }
 }
-        stageName: s.schoolStage?.name || "",
-        studentCount: Number(s.studentCount),
-        boardingCount: Number(s.boardingCount || 0),
-        ridingCount: Number(s.studentCount) - Number(s.boardingCount || 0),
-      })),
-    };
-  }
-}
