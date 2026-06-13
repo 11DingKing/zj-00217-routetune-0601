@@ -293,6 +293,10 @@ router.post("/student-sources", async (req: Request, res: Response) => {
 router.post("/student-sources/batch", async (req: Request, res: Response) => {
   try {
     const sources = await studentSourceService.batchCreate(req.body);
+    if (req.body.length > 0) {
+      const { villageId, schoolStageId } = req.body[0];
+      await studentSourceService.calculateGrowthRate(villageId, schoolStageId);
+    }
     res.json(sources);
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
@@ -304,6 +308,10 @@ router.put("/student-sources/:id", async (req: Request, res: Response) => {
     const source = await studentSourceService.updateStudentSource(
       Number(req.params.id),
       req.body,
+    );
+    await studentSourceService.calculateGrowthRate(
+      source.villageId,
+      source.schoolStageId,
     );
     res.json(source);
   } catch (error) {

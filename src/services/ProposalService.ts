@@ -1,13 +1,13 @@
-import { Repository } from 'typeorm';
-import { AppDataSource } from '../data-source';
-import { Proposal, ProposalStatus, ProposalType } from '../entities/Proposal';
-import { ApprovalRecord } from '../entities/ApprovalRecord';
-import { AdjustmentHistory } from '../entities/AdjustmentHistory';
-import { Route } from '../entities/Route';
-import { RouteStation } from '../entities/RouteStation';
-import { Station } from '../entities/Station';
-import { Trip } from '../entities/Trip';
-import { ProposalEvaluationService } from './ProposalEvaluationService';
+import { Repository } from "typeorm";
+import { AppDataSource } from "../data-source";
+import { Proposal, ProposalStatus, ProposalType } from "../entities/Proposal";
+import { ApprovalRecord } from "../entities/ApprovalRecord";
+import { AdjustmentHistory } from "../entities/AdjustmentHistory";
+import { Route } from "../entities/Route";
+import { RouteStation } from "../entities/RouteStation";
+import { Station } from "../entities/Station";
+import { Trip } from "../entities/Trip";
+import { ProposalEvaluationService } from "./ProposalEvaluationService";
 
 export class ProposalService {
   private proposalRepo: Repository<Proposal>;
@@ -37,22 +37,22 @@ export class ProposalService {
     townId?: number;
   }) {
     const query = this.proposalRepo
-      .createQueryBuilder('p')
-      .leftJoinAndSelect('p.route', 'r')
-      .leftJoinAndSelect('p.approvalRecords', 'ar')
-      .orderBy('p.submittedAt', 'DESC');
+      .createQueryBuilder("p")
+      .leftJoinAndSelect("p.route", "r")
+      .leftJoinAndSelect("p.approvalRecords", "ar")
+      .orderBy("p.submittedAt", "DESC");
 
     if (params.routeId) {
-      query.andWhere('p.routeId = :routeId', { routeId: params.routeId });
+      query.andWhere("p.routeId = :routeId", { routeId: params.routeId });
     }
     if (params.status) {
-      query.andWhere('p.status = :status', { status: params.status });
+      query.andWhere("p.status = :status", { status: params.status });
     }
     if (params.type) {
-      query.andWhere('p.type = :type', { type: params.type });
+      query.andWhere("p.type = :type", { type: params.type });
     }
     if (params.townId) {
-      query.andWhere('r.townId = :townId', { townId: params.townId });
+      query.andWhere("r.townId = :townId", { townId: params.townId });
     }
 
     return query.getMany();
@@ -61,25 +61,31 @@ export class ProposalService {
   async getProposal(id: number) {
     return this.proposalRepo.findOne({
       where: { id },
-      relations: ['route', 'approvalRecords', 'route.routeStations']
+      relations: ["route", "approvalRecords", "route.routeStations"],
     });
   }
 
-  async createProposal(data: {
-    title: string;
-    type: ProposalType;
-    routeId: number;
-    description: string;
-    adjustmentContent: Proposal['adjustmentContent'];
-    submitterName: string;
-    submitterDepartment: string;
-  }, currentYear: number) {
+  async createProposal(
+    data: {
+      title: string;
+      type: ProposalType;
+      routeId: number;
+      description: string;
+      adjustmentContent: Proposal["adjustmentContent"];
+      submitterName: string;
+      submitterDepartment: string;
+    },
+    currentYear: number,
+  ) {
     const proposal = this.proposalRepo.create({
       ...data,
-      status: 'pending_review'
+      status: "pending_review",
     });
 
-    const evaluation = await this.evaluationService.evaluateProposal(proposal, currentYear);
+    const evaluation = await this.evaluationService.evaluateProposal(
+      proposal,
+      currentYear,
+    );
     proposal.affectedStudents = evaluation.affectedStudents;
     proposal.durationChange = evaluation.durationChange;
     proposal.distanceChange = evaluation.distanceChange;
@@ -90,29 +96,36 @@ export class ProposalService {
 
     await this.approvalRecordRepo.save({
       proposalId: saved.id,
-      action: 'submit',
-      role: 'department_reviewer',
+      action: "submit",
+      role: "department_reviewer",
       operatorName: data.submitterName,
       operatorDepartment: data.submitterDepartment,
-      opinion: '提交提案',
-      remark: '系统自动记录'
+      opinion: "提交提案",
+      remark: "系统自动记录",
     });
 
     return saved;
   }
 
-  async updateProposal(id: number, data: Partial<Proposal>, currentYear: number) {
+  async updateProposal(
+    id: number,
+    data: Partial<Proposal>,
+    currentYear: number,
+  ) {
     const proposal = await this.proposalRepo.findOneBy({ id });
-    if (!proposal) throw new Error('提案不存在');
+    if (!proposal) throw new Error("提案不存在");
 
-    if (proposal.status !== 'pending_review') {
-      throw new Error('提案已进入审批流程，无法修改');
+    if (proposal.status !== "pending_review") {
+      throw new Error("提案已进入审批流程，无法修改");
     }
 
     Object.assign(proposal, data);
 
     if (data.adjustmentContent || data.type) {
-      const evaluation = await this.evaluationService.evaluateProposal(proposal, currentYear);
+      const evaluation = await this.evaluationService.evaluateProposal(
+        proposal,
+        currentYear,
+      );
       proposal.affectedStudents = evaluation.affectedStudents;
       proposal.durationChange = evaluation.durationChange;
       proposal.distanceChange = evaluation.distanceChange;
@@ -125,41 +138,44 @@ export class ProposalService {
 
   async submitForReview(id: number, reviewerName: string) {
     const proposal = await this.proposalRepo.findOneBy({ id });
-    if (!proposal) throw new Error('提案不存在');
-    if (proposal.status !== 'pending_review') throw new Error('提案状态不正确');
+    if (!proposal) throw new Error("提案不存在");
+    if (proposal.status !== "pending_review") throw new Error("提案状态不正确");
 
-    proposal.status = 'reviewing';
+    proposal.status = "reviewing";
     proposal.reviewerName = reviewerName;
     await this.proposalRepo.save(proposal);
 
     await this.approvalRecordRepo.save({
       proposalId: id,
-      action: 'submit',
-      role: 'department_reviewer',
+      action: "submit",
+      role: "department_reviewer",
       operatorName: reviewerName,
-      opinion: '提交科室初审'
+      opinion: "提交科室初审",
     });
 
     return proposal;
   }
 
-  async departmentReview(id: number, data: {
-    reviewerName: string;
-    opinion: string;
-    pass: boolean;
-  }) {
+  async departmentReview(
+    id: number,
+    data: {
+      reviewerName: string;
+      opinion: string;
+      pass: boolean;
+    },
+  ) {
     const proposal = await this.proposalRepo.findOneBy({ id });
-    if (!proposal) throw new Error('提案不存在');
-    if (!['reviewing', 'pending_review'].includes(proposal.status)) {
-      throw new Error('提案状态不正确');
+    if (!proposal) throw new Error("提案不存在");
+    if (!["reviewing", "pending_review"].includes(proposal.status)) {
+      throw new Error("提案状态不正确");
     }
 
     if (data.pass) {
-      proposal.status = 'pending_approval';
+      proposal.status = "pending_approval";
       proposal.reviewOpinion = data.opinion;
       proposal.reviewedAt = new Date();
     } else {
-      proposal.status = 'rejected';
+      proposal.status = "rejected";
       proposal.reviewOpinion = data.opinion;
       proposal.rejectedAt = new Date();
     }
@@ -168,30 +184,34 @@ export class ProposalService {
 
     await this.approvalRecordRepo.save({
       proposalId: id,
-      action: data.pass ? 'review' : 'reject',
-      role: 'department_reviewer',
+      action: data.pass ? "review" : "reject",
+      role: "department_reviewer",
       operatorName: data.reviewerName,
-      opinion: data.opinion
+      opinion: data.opinion,
     });
 
     return proposal;
   }
 
-  async leaderApproval(id: number, data: {
-    approverName: string;
-    opinion: string;
-    pass: boolean;
-  }) {
+  async leaderApproval(
+    id: number,
+    data: {
+      approverName: string;
+      opinion: string;
+      pass: boolean;
+    },
+  ) {
     const proposal = await this.proposalRepo.findOneBy({ id });
-    if (!proposal) throw new Error('提案不存在');
-    if (proposal.status !== 'pending_approval') throw new Error('提案状态不正确');
+    if (!proposal) throw new Error("提案不存在");
+    if (proposal.status !== "pending_approval")
+      throw new Error("提案状态不正确");
 
     if (data.pass) {
-      proposal.status = 'approved';
+      proposal.status = "approved";
       proposal.approvalOpinion = data.opinion;
       proposal.approvedAt = new Date();
     } else {
-      proposal.status = 'rejected';
+      proposal.status = "rejected";
       proposal.approvalOpinion = data.opinion;
       proposal.rejectedAt = new Date();
     }
@@ -200,10 +220,10 @@ export class ProposalService {
 
     await this.approvalRecordRepo.save({
       proposalId: id,
-      action: data.pass ? 'approve' : 'reject',
-      role: 'leader',
+      action: data.pass ? "approve" : "reject",
+      role: "leader",
       operatorName: data.approverName,
-      opinion: data.opinion
+      opinion: data.opinion,
     });
 
     return proposal;
@@ -211,8 +231,9 @@ export class ProposalService {
 
   async effectProposal(id: number, operatorName: string) {
     const proposal = await this.proposalRepo.findOneBy({ id });
-    if (!proposal) throw new Error('提案不存在');
-    if (proposal.status !== 'approved') throw new Error('提案需先通过审批才能生效');
+    if (!proposal) throw new Error("提案不存在");
+    if (proposal.status !== "approved")
+      throw new Error("提案需先通过审批才能生效");
 
     const queryRunner = AppDataSource.createQueryRunner();
     await queryRunner.connect();
@@ -223,7 +244,7 @@ export class ProposalService {
 
       await this.applyProposalAdjustments(proposal);
 
-      proposal.status = 'effective';
+      proposal.status = "effective";
       proposal.effectiveAt = new Date();
       await this.proposalRepo.save(proposal);
 
@@ -240,16 +261,16 @@ export class ProposalService {
         affectedStudents: proposal.affectedStudents,
         durationChange: proposal.durationChange,
         distanceChange: proposal.distanceChange,
-        operatorName
+        operatorName,
       });
       await this.adjustmentHistoryRepo.save(history);
 
       await this.approvalRecordRepo.save({
         proposalId: id,
-        action: 'effect',
-        role: 'leader',
+        action: "effect",
+        role: "leader",
         operatorName,
-        opinion: '提案生效'
+        opinion: "提案生效",
       });
 
       await queryRunner.commitTransaction();
@@ -264,46 +285,46 @@ export class ProposalService {
 
   private async captureRouteState(routeId: number) {
     const route = await this.routeRepo.findOne({
-      where: { id: routeId }
+      where: { id: routeId },
     });
     const routeStations = await this.routeStationRepo.find({
       where: { routeId, isActive: true },
-      relations: ['station'],
-      order: { sequence: 'ASC' }
+      relations: ["station"],
+      order: { sequence: "ASC" },
     });
     const trips = await this.tripRepo.find({
       where: { routeId, isActive: true },
-      order: { departureTime: 'ASC' }
+      order: { departureTime: "ASC" },
     });
 
     return {
-      stations: routeStations.map(rs => ({
+      stations: routeStations.map((rs) => ({
         id: rs.stationId,
         name: rs.station.name,
-        sequence: rs.sequence
+        sequence: rs.sequence,
       })),
-      trips: trips.map(t => ({
+      trips: trips.map((t) => ({
         id: t.id,
         departureTime: t.departureTime,
-        direction: t.direction
+        direction: t.direction,
       })),
       totalDistance: route?.totalDistance || 0,
-      oneWayDuration: route?.oneWayDuration || 0
+      oneWayDuration: route?.oneWayDuration || 0,
     };
   }
 
   private async applyProposalAdjustments(proposal: Proposal) {
     const route = await this.routeRepo.findOneBy({ id: proposal.routeId });
-    if (!route) throw new Error('线路不存在');
+    if (!route) throw new Error("线路不存在");
 
     const content = proposal.adjustmentContent || {};
 
     switch (proposal.type) {
-      case 'remove_station':
+      case "remove_station":
         if (content.removedStations) {
           for (const stationId of content.removedStations) {
             const rs = await this.routeStationRepo.findOne({
-              where: { routeId: proposal.routeId, stationId }
+              where: { routeId: proposal.routeId, stationId },
             });
             if (rs) {
               rs.isActive = false;
@@ -318,11 +339,14 @@ export class ProposalService {
         }
         break;
 
-      case 'add_station':
+      case "add_station":
         if (content.addedStations) {
           for (const addStation of content.addedStations) {
             const existing = await this.routeStationRepo.findOne({
-              where: { routeId: proposal.routeId, stationId: addStation.stationId }
+              where: {
+                routeId: proposal.routeId,
+                stationId: addStation.stationId,
+              },
             });
             if (existing) {
               existing.isActive = true;
@@ -335,11 +359,13 @@ export class ProposalService {
                 stationId: addStation.stationId,
                 sequence: addStation.sequence,
                 distanceFromStart: addStation.distanceFromStart,
-                isActive: true
+                isActive: true,
               });
               await this.routeStationRepo.save(newRs);
             }
-            const station = await this.stationRepo.findOneBy({ id: addStation.stationId });
+            const station = await this.stationRepo.findOneBy({
+              id: addStation.stationId,
+            });
             if (station) {
               station.isActive = true;
               await this.stationRepo.save(station);
@@ -348,10 +374,10 @@ export class ProposalService {
         }
         break;
 
-      case 'change_route':
+      case "change_route":
         if (content.newRoutePath) {
           const existingStations = await this.routeStationRepo.find({
-            where: { routeId: proposal.routeId }
+            where: { routeId: proposal.routeId },
           });
           for (const rs of existingStations) {
             rs.isActive = false;
@@ -364,55 +390,60 @@ export class ProposalService {
               stationId,
               sequence: i + 1,
               distanceFromStart: i * 2,
-              isActive: true
+              isActive: true,
             });
             await this.routeStationRepo.save(newRs);
           }
         }
         break;
 
-      case 'change_trips':
-        if (content.removedTrips) {
-          for (const tripId of content.removedTrips) {
-            const trip = await this.tripRepo.findOneBy({ id: tripId });
-            if (trip) {
-              trip.isActive = false;
-              await this.tripRepo.save(trip);
-            }
-          }
-        }
-        if (content.addedTrips) {
-          for (const addTrip of content.addedTrips) {
-            const newTrip = this.tripRepo.create({
-              routeId: proposal.routeId,
-              departureTime: addTrip.departureTime,
-              direction: addTrip.direction as any,
-              capacity: addTrip.capacity,
-              isActive: true
-            });
-            await this.tripRepo.save(newTrip);
-          }
-        }
+      case "change_trips":
         break;
     }
 
+    if (content.removedTrips) {
+      for (const tripId of content.removedTrips) {
+        const trip = await this.tripRepo.findOneBy({ id: tripId });
+        if (trip) {
+          trip.isActive = false;
+          await this.tripRepo.save(trip);
+        }
+      }
+    }
+    if (content.addedTrips) {
+      for (const addTrip of content.addedTrips) {
+        const newTrip = this.tripRepo.create({
+          routeId: proposal.routeId,
+          departureTime: addTrip.departureTime,
+          direction: addTrip.direction as any,
+          capacity: addTrip.capacity,
+          isActive: true,
+        });
+        await this.tripRepo.save(newTrip);
+      }
+    }
+
     if (proposal.distanceChange) {
-      route.totalDistance = (route.totalDistance || 0) + proposal.distanceChange;
+      route.totalDistance =
+        (route.totalDistance || 0) + proposal.distanceChange;
     }
     if (proposal.durationChange) {
-      route.oneWayDuration = (route.oneWayDuration || 0) + proposal.durationChange;
+      route.oneWayDuration =
+        (route.oneWayDuration || 0) + proposal.durationChange;
     }
     route.updatedAt = new Date();
     await this.routeRepo.save(route);
 
     const routeStations = await this.routeStationRepo.find({
       where: { routeId: proposal.routeId, isActive: true },
-      order: { sequence: 'ASC' }
+      order: { sequence: "ASC" },
     });
     if (routeStations.length > 0) {
-      const first = await this.stationRepo.findOneBy({ id: routeStations[0].stationId });
+      const first = await this.stationRepo.findOneBy({
+        id: routeStations[0].stationId,
+      });
       const last = await this.stationRepo.findOneBy({
-        id: routeStations[routeStations.length - 1].stationId
+        id: routeStations[routeStations.length - 1].stationId,
       });
       if (first) route.startStation = first.name;
       if (last) route.endStation = last.name;
@@ -422,10 +453,10 @@ export class ProposalService {
 
   async deleteProposal(id: number) {
     const proposal = await this.proposalRepo.findOneBy({ id });
-    if (!proposal) throw new Error('提案不存在');
+    if (!proposal) throw new Error("提案不存在");
 
-    if (!['pending_review', 'rejected'].includes(proposal.status)) {
-      throw new Error('提案已进入审批流程，无法删除');
+    if (!["pending_review", "rejected"].includes(proposal.status)) {
+      throw new Error("提案已进入审批流程，无法删除");
     }
 
     await this.approvalRecordRepo.delete({ proposalId: id });
